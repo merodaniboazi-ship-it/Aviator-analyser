@@ -1,0 +1,264 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head><link rel="manifest" href="./manifest.json">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aviator Analyser Pro</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#101116;color:white;
+ font-family:Arial,sans-serif;padding:16px
+}
+header{text-align:center;padding:15px}
+h1{color:#ff4545;margin-bottom:5px}
+.card{
+ background:#1c1e27;border-radius:14px;
+ padding:16px;margin:13px 0
+}
+input,button{
+ width:100%;padding:13px;margin:6px 0;
+ border-radius:8px;border:0;font-size:16px
+}
+input{background:#30323d;color:white}
+button{background:#e83d45;color:white;font-weight:bold}
+button.secondary{background:#343744}
+.stats{
+ display:grid;grid-template-columns:1fr 1fr;gap:10px
+}
+.stat{background:#292c37;padding:14px;border-radius:10px}
+.stat strong{display:block;font-size:24px;color:#ff5555}
+small{color:#aaa}
+table{width:100%;border-collapse:collapse}
+td,th{padding:9px;border-bottom:1px solid #444;text-align:left}
+.scroll{overflow-x:auto}
+.good{color:#55d98a}
+.warning{color:#ffce62}
+#message{color:#ffce62}
+</style>
+</head>
+<body>
+
+<header>
+<h1>AVIATOR ANALYSER PRO</h1>
+<small>Historical Round Analysis System</small>
+</header>
+
+<div class="card">
+<h3>Add a multiplier</h3>
+<input id="multiplier" type="number"
+step="0.01" min="1" placeholder="Example: 2.45">
+<button onclick="addRound()">ADD ROUND</button>
+<p id="message"></p>
+</div>
+
+<div class="card">
+<h3>Import round history</h3>
+<small>CSV file: one multiplier per line, or upload a screenshot.</small>
+<input type="file" id="file" accept=".csv,.txt">
+<button class="secondary" onclick="importCSV()">IMPORT CSV / TXT</button>
+<input type="file" id="image" accept="image/*">
+<button class="secondary" onclick="readImage()">READ SCREENSHOT (OCR)</button>
+<p id="ocrStatus"></p>
+<div id="ocrResults"></div>
+</div>
+
+<div class="card">
+<h3>Statistical dashboard</h3>
+<div class="stats">
+<div class="stat"><small>Total rounds</small><strong id="total">0</strong></div>
+<div class="stat"><small>Average</small><strong id="average">0x</strong></div>
+<div class="stat"><small>Below 2x</small><strong id="low">0%</strong></div>
+<div class="stat"><small>Above 10x</small><strong id="high">0%</strong></div>
+</div>
+</div>
+
+<div class="card">
+<h3>Multiplier distribution</h3>
+<div id="distribution"></div>
+</div>
+
+<div class="card">
+<h3>Recent rounds</h3>
+<div class="scroll">
+<table>
+<thead><tr><th>#</th><th>Multiplier</th><th>Category</th></tr></thead>
+<tbody id="history"></tbody>
+</table>
+</div>
+<button class="secondary" onclick="exportCSV()">EXPORT HISTORY</button>
+<button class="secondary" onclick="clearHistory()">CLEAR HISTORY</button>
+</div>
+
+<div class="card">
+<h3>Statistical interpretation</h3>
+<p id="analysis">Add some rounds to begin.</p>
+<p class="warning">Historical patterns do not guarantee the next result. This app does not provide guaranteed betting predictions.</p>
+</div>
+
+<script>
+let rounds = JSON.parse(
+ localStorage.getItem("aviatorRounds") || "[]"
+);
+
+function save(){
+ localStorage.setItem("aviatorRounds",
+ JSON.stringify(rounds));
+}
+
+function category(n){
+ if(n<2) return "Low";
+ if(n<5) return "Medium";
+ if(n<10) return "High";
+ return "Very high";
+}
+
+function addRound(){
+ const input=document.getElementById("multiplier");
+ const n=Number(input.value);
+
+ if(!Number.isFinite(n)||n<1){
+  alert("Enter a valid multiplier of at least 1.");
+  return;
+ }
+
+ rounds.push(Number(n.toFixed(2)));
+ save();
+ input.value="";
+ render();
+}
+
+function render(){
+ const count=rounds.length;
+ const sum=rounds.reduce((a,b)=>a+b,0);
+ const low=rounds.filter(x=>x<2).length;
+ const high=rounds.filter(x=>x>=10).length;
+
+ document.getElementById("total").textContent=count;
+ document.getElementById("average").textContent=
+ count?(sum/count).toFixed(2)+"x":"0x";
+ document.getElementById("low").textContent=
+ count?(100*low/count).toFixed(1)+"%":"0%";
+ document.getElementById("high").textContent=
+ count?(100*high/count).toFixed(1)+"%":"0%";
+
+ document.getElementById("history").innerHTML=
+ rounds.slice().reverse().slice(0,30)
+ .map((x,i)=>`<tr><td>${count-i}</td>
+ <td>${x.toFixed(2)}x</td>
+ <td>${category(x)}</td></tr>`).join("");
+
+ const groups=[
+  {name:"Below 2x",fn:x=>x<2},
+  {name:"2x–4.99x",fn:x=>x>=2&&x<5},
+  {name:"5x–9.99x",fn:x=>x>=5&&x<10},
+  {name:"10x and above",fn:x=>x>=10}
+ ];
+
+ document.getElementById("distribution").innerHTML=
+ groups.map(g=>{
+  const amount=rounds.filter(g.fn).length;
+  const pct=count?100*amount/count:0;
+  return `<p>${g.name}: ${amount} (${pct.toFixed(1)}%)</p>
+  <div style="background:#353744;border-radius:8px;height:12px">
+  <div style="background:#e83d45;width:${pct}%;height:12px;border-radius:8px"></div>
+  </div>`;
+ }).join("");
+
+ document.getElementById("analysis").textContent=count?
+ `Based on ${count} recorded rounds, the observed average is
+ ${(sum/count).toFixed(2)}x. ${low} rounds were below 2x
+ and ${high} rounds were at least 10x.
+ These are historical statistics, not a prediction of the next round.`:
+ "Add some rounds to begin.";
+}
+
+function importCSV(){
+ const file=document.getElementById("file").files[0];
+ if(!file)return alert("Choose a CSV or TXT file first.");
+
+ const reader=new FileReader();
+ reader.onload=()=>{
+  const values=reader.result.match(/\d+(?:\.\d+)?/g)||[];
+  const valid=values.map(Number).filter(
+   x=>Number.isFinite(x)&&x>=1&&x<=100000
+  );
+  if(!valid.length)return alert("No valid multipliers found.");
+  if(!confirm("Import "+valid.length+" detected values?"))return;
+  rounds.push(...valid);
+  save();render();
+ };
+ reader.readAsText(file);
+}
+
+function readImage(){
+ const file=document.getElementById("image").files[0];
+ if(!file)return alert("Choose a screenshot first.");
+
+ const status=document.getElementById("ocrStatus");
+ const results=document.getElementById("ocrResults");
+ status.textContent="Reading screenshot... Please wait.";
+
+ if(!window.Tesseract){
+  status.textContent="OCR library is loading. Check internet and reload.";
+  return;
+ }
+
+ Tesseract.recognize(file,"eng")
+ .then(({data})=>{
+  const matches=data.text.match(/\d+(?:\.\d+)?\s*x/gi)||[];
+  const values=matches.map(x=>parseFloat(x));
+  const valid=values.filter(x=>x>=1&&x<=100000);
+
+  status.textContent="OCR completed. Verify the results below.";
+  results.innerHTML=valid.length?
+   `<p>Detected multipliers:</p>
+   <p>${valid.map(x=>x+"x").join(", ")}</p>
+   <button onclick="confirmOCR()">CONFIRM IMPORT</button>`:
+   "No clear multipliers detected. Try a clearer screenshot.";
+
+  window.pendingOCR=valid;
+ })
+ .catch(()=>{
+  status.textContent="OCR failed. Check your internet connection.";
+ });
+}
+
+function confirmOCR(){
+ const values=window.pendingOCR||[];
+ if(!values.length)return;
+ if(!confirm("Import these "+values.length+" detected values?"))return;
+ rounds.push(...values);
+ window.pendingOCR=[];
+ save();render();
+ document.getElementById("ocrResults").textContent="Imported.";
+}
+
+function exportCSV(){
+ const csv="Multiplier\n"+rounds.join("\n");
+ const blob=new Blob([csv],{type:"text/csv"});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");
+ a.href=url;a.download="aviator-history.csv";a.click();
+ URL.revokeObjectURL(url);
+}
+
+function clearHistory(){
+ if(confirm("Delete all saved rounds?")){
+  rounds=[];
+   add:<script>
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js");
+}
+</script>
+  save();render();
+ }
+}
+
+render();
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</body>
+</html>
